@@ -5,6 +5,7 @@ import com.library.entity.Book;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -39,4 +40,15 @@ public interface BookMapper extends BaseMapper<Book> {
     List<Book> searchBooks(@Param("keyword") String keyword,
                             @Param("categoryId") Long categoryId,
                             @Param("status") Integer status);
+
+    @Select("SELECT * FROM book WHERE id = #{id} FOR UPDATE")
+    Book selectByIdWithLock(@Param("id") Long id);
+
+    @Update("UPDATE book SET available_quantity = available_quantity - 1 " +
+            "WHERE id = #{id} AND available_quantity > 0")
+    int decreaseStock(@Param("id") Long id);
+
+    @Update("UPDATE book SET available_quantity = available_quantity + 1 " +
+            "WHERE id = #{id}")
+    int increaseStock(@Param("id") Long id);
 }

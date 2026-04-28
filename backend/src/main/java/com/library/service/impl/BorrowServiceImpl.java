@@ -1,5 +1,6 @@
 package com.library.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.library.common.ErrorCode;
@@ -14,6 +15,7 @@ import com.library.service.BorrowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -35,15 +37,26 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
     private static final BigDecimal DAILY_FINE = new BigDecimal("0.5");
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Result<BorrowRecord> borrowBook(Long userId, Long bookId) {
-        Result<Boolean> canBorrowResult = checkCanBorrow(userId, bookId);
-        if (!canBorrowResult.getCode().equals(200)) {
-            return Result.error(canBorrowResult.getCode(), canBorrowResult.getMessage());
+        Book book = bookMapper.selectByIdWithLock(bookId);
+        
+        if (book == null) {
+            return Result.error(ErrorCode.BOOK_NOT_FOUND.getCode(), ErrorCode.BOOK_NOT_FOUND.getMessage());
         }
 
-        Book book = bookMapper.selectById(bookId);
-        if (book.getAvailableQuantity() <= 0) {
+        if (Book.STATUS_OFFLINE.equals(book.getStatus())) {
+            return Result.error(ErrorCode.BOOK_NOT_AVAILABLE.getCode(), "该图书已下架");
+        }
+
+        Result<Boolean> canBorrowResult = checkCanBorrowInternal(userId, bookId);
+        if (!canBorrowResult.getCode().equals(200)) {
+            return canBorrowResult;
+        }
+
+        int updateCount = bookMapper.decreaseStock(bookId);
+        if (updateCount <= 0) {
+            log.warn("用户 {} 借阅图书 {} 失败，库存不足", userId, bookId);
             return Result.error(ErrorCode.BOOK_NOT_AVAILABLE.getCode(), ErrorCode.BOOK_NOT_AVAILABLE.getMessage());
         }
 
@@ -61,10 +74,7 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
         borrowRecordMapper.insert(record);
 
-        book.setAvailableQuantity(book.getAvailableQuantity() - 1);
-        bookMapper.updateById(book);
-
-        log.info("用户 {} 借阅图书 {} 成功", userId, bookId);
+        log.info("用户 {} 借阅图书 {} 成功，借阅日期: {}, 应还日期: {}", userId, bookId, borrowDate, dueDate);
 
         BorrowRecord detail = borrowRecordMapper.selectByIdWithDetails(record.getId());
         return Result.success("借阅成功", detail);
@@ -100,10 +110,9 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
         borrowRecordMapper.updateById(record);
 
-        Book book = bookMapper.selectById(record.getBookId());
-        if (book != null) {
-            book.setAvailableQuantity(book.getAvailableQuantity() + 1);
-            bookMapper.updateById(book);
+        int updateCount = bookMapper.increaseStock(record.getBookId());
+        if (updateCount <= 0) {
+            log.warn("还书时更新图书库存失败，bookId: {}", record.getBookId());
         }
 
         BorrowRecord detail = borrowRecordMapper.selectByIdWithDetails(record.getId());
@@ -112,20 +121,25 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
     @Override
     public Result<Page<BorrowRecord>> getBorrowPage(Integer pageNum, Integer pageSize, Long userId, String status) {
-        List<BorrowRecord> records = borrowRecordMapper.selectRecordsWithDetails(userId, null, status);
-
         Page<BorrowRecord> page = new Page<>(pageNum, pageSize);
-        int start = (pageNum - 1) * pageSize;
-        int end = Math.min(start + pageSize, records.size());
-
-        if (start <= end) {
-            page.setRecords(records.subList(start, end));
+        
+        LambdaQueryWrapper<BorrowRecord> wrapper = new LambdaQueryWrapper<>();
+        if (userId != null) {
+            wrapper.eq(BorrowRecord::getUserId, userId);
         }
-        page.setTotal(records.size());
-        page.setCurrent(pageNum);
-        page.setSize(pageSize);
+        if (status != null && !status.isEmpty()) {
+            wrapper.eq(BorrowRecord::getStatus, status);
+        }
+        wrapper.orderByDesc(BorrowRecord::getCreateTime);
 
-        return Result.success(page);
+        Page<BorrowRecord> resultPage = borrowRecordMapper.selectPage(page, wrapper);
+        
+        List<BorrowRecord> records = resultPage.getRecords();
+        for (BorrowRecord record : records) {
+            fillRecordDetails(record);
+        }
+
+        return Result.success(resultPage);
     }
 
     @Override
@@ -152,6 +166,10 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
     @Override
     public Result<Boolean> checkCanBorrow(Long userId, Long bookId) {
+        return checkCanBorrowInternal(userId, bookId);
+    }
+
+    private Result<Boolean> checkCanBorrowInternal(Long userId, Long bookId) {
         User user = userMapper.selectById(userId);
         if (user == null) {
             return Result.error(ErrorCode.USERNAME_NOT_EXISTS.getCode(), ErrorCode.USERNAME_NOT_EXISTS.getMessage());
@@ -159,15 +177,6 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
         if (User.STATUS_DISABLED.equals(user.getStatus())) {
             return Result.error(ErrorCode.USER_DISABLED.getCode(), ErrorCode.USER_DISABLED.getMessage());
-        }
-
-        Book book = bookMapper.selectById(bookId);
-        if (book == null) {
-            return Result.error(ErrorCode.BOOK_NOT_FOUND.getCode(), ErrorCode.BOOK_NOT_FOUND.getMessage());
-        }
-
-        if (Book.STATUS_OFFLINE.equals(book.getStatus())) {
-            return Result.error(ErrorCode.BOOK_NOT_AVAILABLE.getCode(), "该图书已下架");
         }
 
         int activeCount = borrowRecordMapper.countActiveBorrowByUser(userId);
@@ -189,5 +198,22 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
     public Result<Integer> getActiveBorrowCount(Long userId) {
         int count = borrowRecordMapper.countActiveBorrowByUser(userId);
         return Result.success(count);
+    }
+
+    private void fillRecordDetails(BorrowRecord record) {
+        if (record.getBookId() != null) {
+            Book book = bookMapper.selectById(record.getBookId());
+            if (book != null) {
+                record.setBookTitle(book.getTitle());
+                record.setBookAuthor(book.getAuthor());
+            }
+        }
+        if (record.getUserId() != null) {
+            User user = userMapper.selectById(record.getUserId());
+            if (user != null) {
+                record.setUsername(user.getUsername());
+                record.setUserName(user.getName());
+            }
+        }
     }
 }

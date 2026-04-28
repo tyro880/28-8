@@ -27,18 +27,41 @@ public class BookServiceImpl extends ServiceImpl<BookMapper, Book> implements Bo
     @Override
     public Result<Page<Book>> getBookPage(Integer pageNum, Integer pageSize, String keyword, Long categoryId, Integer status) {
         Page<Book> page = new Page<>(pageNum, pageSize);
-        List<Book> books = bookMapper.searchBooks(keyword, categoryId, status);
+        
+        LambdaQueryWrapper<Book> wrapper = new LambdaQueryWrapper<>();
+        
+        if (StringUtils.hasText(keyword)) {
+            wrapper.and(w -> w
+                .like(Book::getTitle, keyword)
+                .or()
+                .like(Book::getAuthor, keyword)
+            );
+        }
+        if (categoryId != null) {
+            wrapper.eq(Book::getCategoryId, categoryId);
+        }
+        if (status != null) {
+            wrapper.eq(Book::getStatus, status);
+        }
+        wrapper.orderByDesc(Book::getCreateTime);
 
-        int start = (pageNum - 1) * pageSize;
-        int end = Math.min(start + pageSize, books.size());
-        List<Book> pageRecords = books.subList(start, end);
+        Page<Book> resultPage = bookMapper.selectPage(page, wrapper);
+        
+        List<Book> records = resultPage.getRecords();
+        for (Book book : records) {
+            fillCategoryName(book);
+        }
 
-        page.setRecords(pageRecords);
-        page.setTotal(books.size());
-        page.setCurrent(pageNum);
-        page.setSize(pageSize);
+        return Result.success(resultPage);
+    }
 
-        return Result.success(page);
+    private void fillCategoryName(Book book) {
+        if (book.getCategoryId() != null) {
+            Book detail = bookMapper.selectBookWithCategoryById(book.getId());
+            if (detail != null && detail.getCategoryName() != null) {
+                book.setCategoryName(detail.getCategoryName());
+            }
+        }
     }
 
     @Override

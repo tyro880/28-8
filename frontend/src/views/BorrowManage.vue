@@ -170,25 +170,23 @@ const loadRecords = async () => {
   loading.value = true
   try {
     let res
+    const params = {
+      pageNum: pagination.pageNum,
+      pageSize: pagination.pageSize
+    }
+    if (searchForm.status) {
+      params.status = searchForm.status
+    }
+    
     if (activeTab.value === 'my') {
-      res = await getMyBorrowRecords(searchForm.status)
-      if (res.code === 200) {
-        records.value = res.data || []
-        pagination.total = res.data?.length || 0
-      }
+      res = await getMyBorrowRecords(params)
     } else {
-      const params = {
-        pageNum: pagination.pageNum,
-        pageSize: pagination.pageSize
-      }
-      if (searchForm.status) {
-        params.status = searchForm.status
-      }
       res = await getBorrowList(params)
-      if (res.code === 200) {
-        records.value = res.data.records || []
-        pagination.total = res.data.total || 0
-      }
+    }
+    
+    if (res.code === 200) {
+      records.value = res.data.records || []
+      pagination.total = res.data.total || 0
     }
   } catch (error) {
     console.error('加载借阅记录失败:', error)

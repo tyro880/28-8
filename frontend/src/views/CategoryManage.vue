@@ -11,8 +11,28 @@
         </div>
       </template>
 
-      <el-table :data="categories" v-loading="loading" row-key="id" stripe default-expand-all>
-        <el-table-column prop="name" label="分类名称" min-width="200" />
+      <el-table
+        :data="categoryTree"
+        v-loading="loading"
+        row-key="id"
+        :tree-props="{ children: 'children' }"
+        stripe
+        default-expand-all
+        style="width: 100%"
+      >
+        <el-table-column prop="name" label="分类名称" min-width="250">
+          <template #default="{ row }">
+            <span :style="{ paddingLeft: (getLevel(row) * 20) + 'px' }">
+              <el-icon v-if="row.children && row.children.length > 0">
+                <Folder />
+              </el-icon>
+              <el-icon v-else>
+                <Document />
+              </el-icon>
+              <span style="margin-left: 8px">{{ row.name }}</span>
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column prop="description" label="描述" min-width="300" />
         <el-table-column prop="sortOrder" label="排序" width="100" align="center" />
         <el-table-column prop="createTime" label="创建时间" width="180" />
@@ -47,7 +67,7 @@
         <el-form-item label="父分类" prop="parentId">
           <el-tree-select
             v-model="form.parentId"
-            :data="categoryTree"
+            :data="selectTreeData"
             :props="{ label: 'name', value: 'id', children: 'children' }"
             placeholder="请选择父分类（不选则为顶级分类）"
             check-strictly
@@ -82,7 +102,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAllCategories, getCategoryTree, addCategory, updateCategory, deleteCategory } from '@/api/category'
 
@@ -91,8 +111,8 @@ const submitLoading = ref(false)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const formRef = ref(null)
-const categories = ref([])
 const categoryTree = ref([])
+const categories = ref([])
 
 const form = reactive({
   id: null,
@@ -102,8 +122,39 @@ const form = reactive({
   description: ''
 })
 
+const selectTreeData = computed(() => {
+  const result = [
+    {
+      id: 0,
+      name: '顶级分类',
+      children: categoryTree.value || []
+    }
+  ]
+  return result
+})
+
 const rules = {
   name: [{ required: true, message: '请输入分类名称', trigger: 'blur' }]
+}
+
+const getLevel = (row) => {
+  let level = 0
+  const findLevel = (items, target, currentLevel) => {
+    for (const item of items) {
+      if (item.id === target.id) {
+        level = currentLevel
+        return true
+      }
+      if (item.children && item.children.length > 0) {
+        if (findLevel(item.children, target, currentLevel + 1)) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+  findLevel(categoryTree.value, row, 0)
+  return level
 }
 
 const loadCategories = async () => {
@@ -118,7 +169,7 @@ const loadCategories = async () => {
       categories.value = listRes.data || []
     }
     if (treeRes.code === 200) {
-      categoryTree.value = [{ id: 0, name: '顶级分类', children: treeRes.data }]
+      categoryTree.value = treeRes.data || []
     }
   } catch (error) {
     console.error('加载分类失败:', error)
@@ -145,7 +196,7 @@ const handleEdit = (row) => {
   isEdit.value = true
   form.id = row.id
   form.name = row.name
-  form.parentId = row.parentId || null
+  form.parentId = row.parentId === 0 ? null : row.parentId
   form.sortOrder = row.sortOrder || 0
   form.description = row.description || ''
   dialogVisible.value = true
@@ -218,5 +269,9 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+:deep(.el-table__expand-icon) {
+  margin-right: 8px;
 }
 </style>

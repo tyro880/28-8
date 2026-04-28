@@ -23,11 +23,11 @@ export function getBorrowList(params) {
   })
 }
 
-export function getMyBorrowRecords(status) {
+export function getMyBorrowRecords(params) {
   return request({
     url: '/borrow/my',
     method: 'get',
-    params: { status }
+    params
   })
 }
 

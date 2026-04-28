@@ -45,14 +45,16 @@ public class BorrowController {
     }
 
     @GetMapping("/my")
-    public Result<List<BorrowRecord>> getMyBorrowRecords(
+    public Result<Page<BorrowRecord>> getMyBorrowRecords(
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "10") Integer pageSize,
             @RequestParam(required = false) String status,
             HttpServletRequest request) {
         Long userId = getCurrentUserId(request);
         if (userId == null) {
             return Result.error(401, "未登录");
         }
-        return borrowService.getMyBorrowRecords(userId, status);
+        return borrowService.getBorrowPage(pageNum, pageSize, userId, status);
     }
 
     @GetMapping("/{id}")

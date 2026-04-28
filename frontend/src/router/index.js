@@ -70,11 +70,36 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, from, next) => {
+let isInitialized = false
+
+async function initAuth() {
+  if (isInitialized) return
+  isInitialized = true
+  
+  const userStore = useUserStore()
+  const token = localStorage.getItem('token')
+  
+  if (token && userStore.isLoggedIn) {
+    try {
+      if (!userStore.userInfo || Object.keys(userStore.userInfo).length === 0) {
+        await userStore.fetchUserInfo()
+      }
+    } catch (error) {
+      console.error('初始化用户信息失败:', error)
+      userStore.logout()
+    }
+  }
+}
+
+router.beforeEach(async (to, from, next) => {
   const userStore = useUserStore()
   const token = localStorage.getItem('token')
 
   document.title = to.meta.title ? `${to.meta.title} - 图书馆管理系统` : '图书馆管理系统'
+
+  if (token && !isInitialized) {
+    await initAuth()
+  }
 
   if (to.meta.requiresAuth && !token) {
     next('/login')
@@ -85,6 +110,8 @@ router.beforeEach((to, from, next) => {
     } else {
       next()
     }
+  } else if (token && (to.path === '/login' || to.path === '/register')) {
+    next('/home')
   } else {
     next()
   }
