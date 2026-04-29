@@ -31,6 +31,9 @@ public class BorrowRecord implements Serializable {
     @TableField(exist = false)
     private String bookAuthor;
 
+    @TableField(exist = false)
+    private Integer queuePosition;
+
     private LocalDate borrowDate;
 
     private LocalDate dueDate;
@@ -38,6 +41,8 @@ public class BorrowRecord implements Serializable {
     private LocalDate returnDate;
 
     private String status;
+
+    private LocalDateTime notifyTime;
 
     private BigDecimal fineAmount;
 
@@ -54,4 +59,6 @@ public class BorrowRecord implements Serializable {
     public static final String STATUS_BORROWED = "borrowed";
     public static final String STATUS_RETURNED = "returned";
     public static final String STATUS_OVERDUE = "overdue";
+    public static final String STATUS_RESERVED = "reserved";
+    public static final String STATUS_AVAILABLE = "available";
 }

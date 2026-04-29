@@ -25,6 +25,10 @@ public enum ErrorCode {
 
     BORROW_RECORD_NOT_FOUND(3001, "借阅记录不存在"),
     BORROW_ALREADY_RETURNED(3002, "此书已归还"),
+    RESERVATION_ALREADY_EXISTS(3003, "您已预约此书"),
+    RESERVATION_NOT_FOUND(3004, "预约记录不存在"),
+    RESERVATION_NOT_YOURS(3005, "这不是您的预约记录"),
+    BOOK_HAS_STOCK(3006, "该书有库存，可直接借阅无需预约"),
 
     CATEGORY_NOT_FOUND(4001, "分类不存在"),
     CATEGORY_HAS_BOOKS(4002, "分类下还有图书，无法删除");

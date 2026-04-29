@@ -58,3 +58,53 @@ export function getOverdueRecords() {
     method: 'get'
   })
 }
+
+export function reserveBook(bookId) {
+  return request({
+    url: '/borrow/reserve',
+    method: 'post',
+    data: { bookId }
+  })
+}
+
+export function cancelReservation(recordId) {
+  return request({
+    url: `/borrow/cancel-reservation/${recordId}`,
+    method: 'post'
+  })
+}
+
+export function adminCancelReservation(recordId) {
+  return request({
+    url: `/borrow/admin-cancel-reservation/${recordId}`,
+    method: 'post'
+  })
+}
+
+export function getReservationQueue(bookId) {
+  return request({
+    url: `/borrow/reservation-queue/${bookId}`,
+    method: 'get'
+  })
+}
+
+export function getMyReservations() {
+  return request({
+    url: '/borrow/my-reservations',
+    method: 'get'
+  })
+}
+
+export function checkCanReserve(bookId) {
+  return request({
+    url: `/borrow/check-reserve/${bookId}`,
+    method: 'get'
+  })
+}
+
+export function borrowReservedBook(recordId) {
+  return request({
+    url: `/borrow/borrow-reserved/${recordId}`,
+    method: 'post'
+  })
+}

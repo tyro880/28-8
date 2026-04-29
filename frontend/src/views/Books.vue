@@ -48,18 +48,26 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" size="small" @click="handleViewDetail(row)">
               详情
             </el-button>
             <el-button
+              v-if="row.availableQuantity > 0"
               type="success"
               size="small"
-              :disabled="row.availableQuantity <= 0"
               @click="handleBorrow(row)"
             >
               借阅
+            </el-button>
+            <el-button
+              v-else
+              type="warning"
+              size="small"
+              @click="handleReserve(row)"
+            >
+              预约
             </el-button>
           </template>
         </el-table-column>
@@ -193,11 +201,18 @@
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
         <el-button
+          v-if="currentBook && currentBook.availableQuantity > 0"
           type="success"
-          :disabled="!currentBook || currentBook.availableQuantity <= 0"
           @click="handleBorrow(currentBook); detailVisible = false"
         >
           借阅此书
+        </el-button>
+        <el-button
+          v-else-if="currentBook && currentBook.availableQuantity <= 0"
+          type="warning"
+          @click="handleReserve(currentBook); detailVisible = false"
+        >
+          预约此书
         </el-button>
       </template>
     </el-dialog>
@@ -237,14 +252,14 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getBookList, getBookById } from '@/api/book'
 import { getAllCategories } from '@/api/category'
-import { borrowBook, checkCanBorrow } from '@/api/borrow'
+import { borrowBook, checkCanBorrow, reserveBook, checkCanReserve } from '@/api/borrow'
 import { 
   getBookReviews, 
   checkCanReview as checkCanReviewApi, 
   getBookRatingStats, 
   submitReview as submitReviewApi 
 } from '@/api/review'
-import { useUserStore } from '@/store/user'
+import { useUserStore from '@/store/user'
 
 const userStore = useUserStore()
 const isLoggedIn = computed(() => userStore.isLoggedIn)
@@ -463,6 +478,35 @@ const handleBorrow = async (row) => {
   } catch (error) {
     if (error !== 'cancel') {
       console.error('借阅失败:', error)
+    }
+  }
+}
+
+const handleReserve = async (row) => {
+  try {
+    const checkRes = await checkCanReserve(row.id)
+    if (checkRes.code !== 200) {
+      ElMessage.warning(checkRes.message)
+      return
+    }
+
+    await ElMessageBox.confirm(
+      `确定要预约《${row.title}》吗？当前库存为0，预约后将加入等待队列。`,
+      '确认预约',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'info'
+      }
+    )
+
+    const res = await reserveBook(row.id)
+    if (res.code === 200) {
+      ElMessage.success('预约成功！图书有货后会通知您。')
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('预约失败:', error)
     }
   }
 }

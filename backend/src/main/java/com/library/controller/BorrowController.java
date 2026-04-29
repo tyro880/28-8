@@ -85,6 +85,62 @@ public class BorrowController {
         return borrowService.getOverdueRecords();
     }
 
+    @PostMapping("/reserve")
+    public Result<BorrowRecord> reserveBook(@RequestBody Map<String, Long> params, HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        if (userId == null) {
+            return Result.error(401, "未登录");
+        }
+        Long bookId = params.get("bookId");
+        return borrowService.reserveBook(userId, bookId);
+    }
+
+    @PostMapping("/cancel-reservation/{recordId}")
+    public Result<Boolean> cancelReservation(@PathVariable Long recordId, HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        if (userId == null) {
+            return Result.error(401, "未登录");
+        }
+        return borrowService.cancelReservation(userId, recordId);
+    }
+
+    @PostMapping("/admin-cancel-reservation/{recordId}")
+    public Result<Boolean> adminCancelReservation(@PathVariable Long recordId) {
+        return borrowService.adminCancelReservation(recordId);
+    }
+
+    @GetMapping("/reservation-queue/{bookId}")
+    public Result<List<BorrowRecord>> getReservationQueue(@PathVariable Long bookId) {
+        return borrowService.getReservationQueue(bookId);
+    }
+
+    @GetMapping("/my-reservations")
+    public Result<List<BorrowRecord>> getMyReservations(HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        if (userId == null) {
+            return Result.error(401, "未登录");
+        }
+        return borrowService.getMyReservations(userId);
+    }
+
+    @GetMapping("/check-reserve/{bookId}")
+    public Result<Boolean> checkCanReserve(@PathVariable Long bookId, HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        if (userId == null) {
+            return Result.error(401, "未登录");
+        }
+        return borrowService.checkCanReserve(userId, bookId);
+    }
+
+    @PostMapping("/borrow-reserved/{recordId}")
+    public Result<BorrowRecord> borrowReservedBook(@PathVariable Long recordId, HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        if (userId == null) {
+            return Result.error(401, "未登录");
+        }
+        return borrowService.borrowReservedBook(userId, recordId);
+    }
+
     private Long getCurrentUserId(HttpServletRequest request) {
         String token = getTokenFromRequest(request);
         if (token != null && jwtUtils.validateToken(token)) {

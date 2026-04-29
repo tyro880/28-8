@@ -66,6 +66,12 @@ const routes = [
         name: 'Profile',
         component: () => import('@/views/Profile.vue'),
         meta: { title: '个人中心', requiresAuth: true }
+      },
+      {
+        path: 'my-reservations',
+        name: 'MyReservations',
+        component: () => import('@/views/MyReservations.vue'),
+        meta: { title: '我的预约', requiresAuth: true }
       }
     ]
   }

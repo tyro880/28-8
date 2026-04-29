@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -35,6 +36,7 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
     private static final int BORROW_DAYS = 30;
     private static final int MAX_BORROW_COUNT = 5;
     private static final BigDecimal DAILY_FINE = new BigDecimal("0.5");
+    private static final int RESERVATION_EXPIRE_HOURS = 24;
 
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
@@ -110,9 +112,18 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
         borrowRecordMapper.updateById(record);
 
-        int updateCount = bookMapper.increaseStock(record.getBookId());
-        if (updateCount <= 0) {
-            log.warn("还书时更新图书库存失败，bookId: {}", record.getBookId());
+        List<BorrowRecord> reservationQueue = getFirstReservation(record.getBookId());
+        if (reservationQueue != null && !reservationQueue.isEmpty()) {
+            BorrowRecord firstReservation = reservationQueue.get(0);
+            firstReservation.setStatus(BorrowRecord.STATUS_AVAILABLE);
+            firstReservation.setNotifyTime(LocalDateTime.now());
+            borrowRecordMapper.updateById(firstReservation);
+            log.info("图书 {} 已还书，通知预约用户 {} 可以借阅", record.getBookId(), firstReservation.getUserId());
+        } else {
+            int updateCount = bookMapper.increaseStock(record.getBookId());
+            if (updateCount <= 0) {
+                log.warn("还书时更新图书库存失败，bookId: {}", record.getBookId());
+            }
         }
 
         BorrowRecord detail = borrowRecordMapper.selectByIdWithDetails(record.getId());
@@ -215,5 +226,221 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
                 record.setUserName(user.getName());
             }
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Result<BorrowRecord> reserveBook(Long userId, Long bookId) {
+        Result<Boolean> canReserveResult = checkCanReserve(userId, bookId);
+        if (!canReserveResult.getCode().equals(200)) {
+            return Result.error(canReserveResult.getCode(), canReserveResult.getMessage());
+        }
+
+        Book book = bookMapper.selectById(bookId);
+        if (book == null) {
+            return Result.error(ErrorCode.BOOK_NOT_FOUND.getCode(), ErrorCode.BOOK_NOT_FOUND.getMessage());
+        }
+
+        if (book.getAvailableQuantity() > 0) {
+            return Result.error(ErrorCode.BOOK_HAS_STOCK.getCode(), ErrorCode.BOOK_HAS_STOCK.getMessage());
+        }
+
+        BorrowRecord reservation = new BorrowRecord();
+        reservation.setUserId(userId);
+        reservation.setBookId(bookId);
+        reservation.setStatus(BorrowRecord.STATUS_RESERVED);
+        reservation.setFineAmount(BigDecimal.ZERO);
+        reservation.setFinePaid(0);
+
+        borrowRecordMapper.insert(reservation);
+
+        log.info("用户 {} 预约图书 {} 成功", userId, bookId);
+
+        BorrowRecord detail = borrowRecordMapper.selectByIdWithDetails(reservation.getId());
+        return Result.success("预约成功", detail);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Result<Boolean> cancelReservation(Long userId, Long recordId) {
+        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        if (reservation == null) {
+            return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
+        }
+
+        if (!reservation.getUserId().equals(userId)) {
+            return Result.error(ErrorCode.RESERVATION_NOT_YOURS.getCode(), ErrorCode.RESERVATION_NOT_YOURS.getMessage());
+        }
+
+        if (!BorrowRecord.STATUS_RESERVED.equals(reservation.getStatus()) &&
+            !BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
+            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "只能取消待处理或待借阅的预约");
+        }
+
+        if (BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
+            int updateCount = bookMapper.increaseStock(reservation.getBookId());
+            if (updateCount <= 0) {
+                log.warn("取消预约时更新图书库存失败，bookId: {}", reservation.getBookId());
+            }
+        }
+
+        borrowRecordMapper.deleteById(recordId);
+
+        log.info("用户 {} 取消预约记录 {}", userId, recordId);
+        return Result.success(true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Result<Boolean> adminCancelReservation(Long recordId) {
+        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        if (reservation == null) {
+            return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
+        }
+
+        if (!BorrowRecord.STATUS_RESERVED.equals(reservation.getStatus()) &&
+            !BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
+            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "只能取消待处理或待借阅的预约");
+        }
+
+        if (BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
+            int updateCount = bookMapper.increaseStock(reservation.getBookId());
+            if (updateCount <= 0) {
+                log.warn("管理员取消预约时更新图书库存失败，bookId: {}", reservation.getBookId());
+            }
+        }
+
+        borrowRecordMapper.deleteById(recordId);
+
+        log.info("管理员取消预约记录 {}", recordId);
+        return Result.success(true);
+    }
+
+    @Override
+    public Result<List<BorrowRecord>> getReservationQueue(Long bookId) {
+        List<BorrowRecord> queue = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_RESERVED);
+        
+        List<BorrowRecord> availableRecords = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_AVAILABLE);
+        queue.addAll(0, availableRecords);
+
+        for (int i = 0; i < queue.size(); i++) {
+            queue.get(i).setQueuePosition(i + 1);
+            fillRecordDetails(queue.get(i));
+        }
+
+        return Result.success(queue);
+    }
+
+    @Override
+    public Result<List<BorrowRecord>> getMyReservations(Long userId) {
+        List<BorrowRecord> reservedRecords = borrowRecordMapper.selectRecordsWithDetails(userId, null, BorrowRecord.STATUS_RESERVED);
+        List<BorrowRecord> availableRecords = borrowRecordMapper.selectRecordsWithDetails(userId, null, BorrowRecord.STATUS_AVAILABLE);
+        
+        for (BorrowRecord record : reservedRecords) {
+            int position = getReservationPosition(record.getBookId(), record.getId());
+            record.setQueuePosition(position);
+            fillRecordDetails(record);
+        }
+        
+        for (BorrowRecord record : availableRecords) {
+            record.setQueuePosition(0);
+            fillRecordDetails(record);
+        }
+
+        availableRecords.addAll(reservedRecords);
+        return Result.success(availableRecords);
+    }
+
+    @Override
+    public Result<Boolean> checkCanReserve(Long userId, Long bookId) {
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            return Result.error(ErrorCode.USERNAME_NOT_EXISTS.getCode(), ErrorCode.USERNAME_NOT_EXISTS.getMessage());
+        }
+
+        if (User.STATUS_DISABLED.equals(user.getStatus())) {
+            return Result.error(ErrorCode.USER_DISABLED.getCode(), ErrorCode.USER_DISABLED.getMessage());
+        }
+
+        Book book = bookMapper.selectById(bookId);
+        if (book == null) {
+            return Result.error(ErrorCode.BOOK_NOT_FOUND.getCode(), ErrorCode.BOOK_NOT_FOUND.getMessage());
+        }
+
+        if (Book.STATUS_OFFLINE.equals(book.getStatus())) {
+            return Result.error(ErrorCode.BOOK_NOT_AVAILABLE.getCode(), "该图书已下架");
+        }
+
+        LambdaQueryWrapper<BorrowRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(BorrowRecord::getUserId, userId)
+                .eq(BorrowRecord::getBookId, bookId)
+                .in(BorrowRecord::getStatus, BorrowRecord.STATUS_RESERVED, BorrowRecord.STATUS_AVAILABLE, BorrowRecord.STATUS_BORROWED);
+
+        Long existCount = borrowRecordMapper.selectCount(wrapper);
+        if (existCount > 0) {
+            return Result.error(ErrorCode.RESERVATION_ALREADY_EXISTS.getCode(), ErrorCode.RESERVATION_ALREADY_EXISTS.getMessage());
+        }
+
+        return Result.success(true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Result<BorrowRecord> borrowReservedBook(Long userId, Long recordId) {
+        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        if (reservation == null) {
+            return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
+        }
+
+        if (!reservation.getUserId().equals(userId)) {
+            return Result.error(ErrorCode.RESERVATION_NOT_YOURS.getCode(), ErrorCode.RESERVATION_NOT_YOURS.getMessage());
+        }
+
+        if (!BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
+            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "该预约还未轮到您借阅");
+        }
+
+        Result<Boolean> canBorrowResult = checkCanBorrowInternal(userId, reservation.getBookId());
+        if (!canBorrowResult.getCode().equals(200)) {
+            return canBorrowResult;
+        }
+
+        LocalDate borrowDate = LocalDate.now();
+        LocalDate dueDate = borrowDate.plusDays(BORROW_DAYS);
+
+        reservation.setBorrowDate(borrowDate);
+        reservation.setDueDate(dueDate);
+        reservation.setStatus(BorrowRecord.STATUS_BORROWED);
+
+        borrowRecordMapper.updateById(reservation);
+
+        log.info("用户 {} 借阅已预约的图书 {} 成功", userId, reservation.getBookId());
+
+        BorrowRecord detail = borrowRecordMapper.selectByIdWithDetails(reservation.getId());
+        return Result.success("借阅成功", detail);
+    }
+
+    private List<BorrowRecord> getFirstReservation(Long bookId) {
+        List<BorrowRecord> availableRecords = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_AVAILABLE);
+        if (availableRecords != null && !availableRecords.isEmpty()) {
+            return availableRecords;
+        }
+
+        List<BorrowRecord> reservedRecords = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_RESERVED);
+        if (reservedRecords != null && !reservedRecords.isEmpty()) {
+            return reservedRecords;
+        }
+
+        return null;
+    }
+
+    private int getReservationPosition(Long bookId, Long recordId) {
+        List<BorrowRecord> queue = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_RESERVED);
+        for (int i = 0; i < queue.size(); i++) {
+            if (queue.get(i).getId().equals(recordId)) {
+                return i + 1;
+            }
+        }
+        return -1;
     }
 }

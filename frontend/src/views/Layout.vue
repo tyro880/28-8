@@ -29,6 +29,11 @@
           <template #title>借阅管理</template>
         </el-menu-item>
         
+        <el-menu-item index="/my-reservations">
+          <el-icon><Clock /></el-icon>
+          <template #title>我的预约</template>
+        </el-menu-item>
+        
         <el-sub-menu v-if="isAdmin" index="admin">
           <template #title>
             <el-icon><Setting /></el-icon>
@@ -120,6 +125,7 @@ const pageTitleMap = {
   '/books': '图书列表',
   '/book-manage': '图书管理',
   '/borrow-manage': '借阅管理',
+  '/my-reservations': '我的预约',
   '/category-manage': '分类管理',
   '/user-manage': '用户管理',
   '/review-manage': '评论审核',

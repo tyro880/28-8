@@ -24,4 +24,18 @@ public interface BorrowService extends IService<BorrowRecord> {
     Result<Boolean> checkCanBorrow(Long userId, Long bookId);
 
     Result<Integer> getActiveBorrowCount(Long userId);
+
+    Result<BorrowRecord> reserveBook(Long userId, Long bookId);
+
+    Result<Boolean> cancelReservation(Long userId, Long recordId);
+
+    Result<Boolean> adminCancelReservation(Long recordId);
+
+    Result<List<BorrowRecord>> getReservationQueue(Long bookId);
+
+    Result<List<BorrowRecord>> getMyReservations(Long userId);
+
+    Result<Boolean> checkCanReserve(Long userId, Long bookId);
+
+    Result<BorrowRecord> borrowReservedBook(Long userId, Long recordId);
 }

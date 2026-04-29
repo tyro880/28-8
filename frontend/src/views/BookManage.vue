@@ -70,8 +70,11 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
+            <el-button type="info" size="small" @click="handleViewReservation(row)">
+              预约队列
+            </el-button>
             <el-button type="primary" size="small" @click="handleEdit(row)">
               编辑
             </el-button>
@@ -197,6 +200,52 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="reservationDialogVisible"
+      :title="`《${currentBook?.title}》预约队列`"
+      width="900px"
+      :close-on-click-modal="false"
+    >
+      <el-empty v-if="reservationQueue.length === 0 && !reservationLoading" description="暂无预约记录" />
+      <el-table :data="reservationQueue" v-loading="reservationLoading" stripe v-else>
+        <el-table-column prop="queuePosition" label="排队序号" width="90" align="center" />
+        <el-table-column prop="username" label="用户名" width="120" />
+        <el-table-column prop="userName" label="姓名" width="100" />
+        <el-table-column prop="status" label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="getReservationStatusType(row.status)" size="small">
+              {{ getReservationStatusText(row.status) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="createTime" label="预约时间" width="160">
+          <template #default="{ row }">
+            {{ formatDateTime(row.createTime) }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="notifyTime" label="通知时间" width="160">
+          <template #default="{ row }">
+            {{ row.notifyTime ? formatDateTime(row.notifyTime) : '-' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'reserved' || row.status === 'available'"
+              type="danger"
+              size="small"
+              @click="handleCancelReservation(row)"
+            >
+              取消预约
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="reservationDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -205,6 +254,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getBookList, addBook, updateBook, deleteBook, updateBookStatus } from '@/api/book'
 import { getAllCategories } from '@/api/category'
+import { getReservationQueue, adminCancelReservation } from '@/api/borrow'
 
 const loading = ref(false)
 const submitLoading = ref(false)
@@ -213,6 +263,11 @@ const isEdit = ref(false)
 const formRef = ref(null)
 const books = ref([])
 const categories = ref([])
+
+const reservationDialogVisible = ref(false)
+const reservationLoading = ref(false)
+const currentBook = ref(null)
+const reservationQueue = ref([])
 
 const searchForm = reactive({
   keyword: '',
@@ -397,6 +452,73 @@ const handleDelete = async (row) => {
       console.error('删除失败:', error)
     }
   }
+}
+
+const handleViewReservation = async (row) => {
+  currentBook.value = row
+  reservationQueue.value = []
+  reservationDialogVisible.value = true
+  reservationLoading.value = true
+  try {
+    const res = await getReservationQueue(row.id)
+    if (res.code === 200) {
+      reservationQueue.value = res.data || []
+    }
+  } catch (error) {
+    console.error('加载预约队列失败:', error)
+  } finally {
+    reservationLoading.value = false
+  }
+}
+
+const handleCancelReservation = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要取消用户 ${row.userName || row.username} 的预约吗？`,
+      '确认取消',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+
+    const res = await adminCancelReservation(row.id)
+    if (res.code === 200) {
+      ElMessage.success('取消预约成功！')
+      handleViewReservation(currentBook.value)
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('取消预约失败:', error)
+    }
+  }
+}
+
+const getReservationStatusType = (status) => {
+  const types = {
+    reserved: 'warning',
+    available: 'success',
+    borrowed: 'primary',
+    returned: 'success'
+  }
+  return types[status] || 'info'
+}
+
+const getReservationStatusText = (status) => {
+  const texts = {
+    reserved: '排队中',
+    available: '可借阅',
+    borrowed: '已借阅',
+    returned: '已归还'
+  }
+  return texts[status] || status
+}
+
+const formatDateTime = (dateTime) => {
+  if (!dateTime) return ''
+  const date = new Date(dateTime)
+  return date.toLocaleString('zh-CN')
 }
 
 onMounted(() => {
