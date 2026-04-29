@@ -70,7 +70,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" size="small" @click="handleEdit(row)">
               编辑
@@ -78,17 +78,22 @@
             <el-button type="info" size="small" @click="handleViewReservation(row)">
               预约队列
             </el-button>
-            <el-dropdown @command="(command) => handleDropdownCommand(command, row)" split-button size="small">
-              <span>更多</span>
+            <el-dropdown placement="bottom-end" @command="(command) => handleDropdownCommand(command, row)">
+              <el-button size="small">
+                更多
+                <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
               <template #dropdown>
-                <el-dropdown-item :command="'toggle-' + row.id">
-                  <el-icon><ArrowRight /></el-icon>
-                  {{ row.status === 1 ? '下架' : '上架' }}
-                </el-dropdown-item>
-                <el-dropdown-item :command="'delete-' + row.id" divided>
-                  <el-icon><Delete /></el-icon>
-                  删除
-                </el-dropdown-item>
+                <el-dropdown-menu>
+                  <el-dropdown-item :command="'toggle-' + row.id">
+                    <el-icon><ArrowRight /></el-icon>
+                    {{ row.status === 1 ? '下架' : '上架' }}
+                  </el-dropdown-item>
+                  <el-dropdown-item :command="'delete-' + row.id" divided>
+                    <el-icon><Delete /></el-icon>
+                    删除
+                  </el-dropdown-item>
+                </el-dropdown-menu>
               </template>
             </el-dropdown>
           </template>

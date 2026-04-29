@@ -54,4 +54,12 @@ public interface BorrowRecordMapper extends BaseMapper<BorrowRecord> {
     @Select("SELECT * FROM borrow_record " +
             "WHERE status = 'available' AND notify_time < DATE_SUB(NOW(), INTERVAL #{expireHours} HOUR)")
     List<BorrowRecord> selectExpiredAvailableReservations(@Param("expireHours") int expireHours);
+
+    @Select("SELECT * FROM borrow_record WHERE id = #{id} FOR UPDATE")
+    BorrowRecord selectByIdWithLock(@Param("id") Long id);
+
+    @Select("SELECT * FROM borrow_record " +
+            "WHERE book_id = #{bookId} AND status = 'reserved' " +
+            "ORDER BY create_time ASC LIMIT 1")
+    BorrowRecord selectFirstReservedByBookId(@Param("bookId") Long bookId);
 }

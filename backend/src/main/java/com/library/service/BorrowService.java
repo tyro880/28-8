@@ -38,4 +38,6 @@ public interface BorrowService extends IService<BorrowRecord> {
     Result<Boolean> checkCanReserve(Long userId, Long bookId);
 
     Result<BorrowRecord> borrowReservedBook(Long userId, Long recordId);
+
+    void cleanupExpiredReservations();
 }

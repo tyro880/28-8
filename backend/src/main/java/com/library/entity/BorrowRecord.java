@@ -61,4 +61,5 @@ public class BorrowRecord implements Serializable {
     public static final String STATUS_OVERDUE = "overdue";
     public static final String STATUS_RESERVED = "reserved";
     public static final String STATUS_AVAILABLE = "available";
+    public static final String STATUS_CANCELLED = "cancelled";
 }

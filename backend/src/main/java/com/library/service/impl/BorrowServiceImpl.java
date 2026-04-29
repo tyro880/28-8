@@ -263,7 +263,7 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Result<Boolean> cancelReservation(Long userId, Long recordId) {
-        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        BorrowRecord reservation = borrowRecordMapper.selectByIdWithLock(recordId);
         if (reservation == null) {
             return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
         }
@@ -277,23 +277,26 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
             return Result.error(ErrorCode.PARAM_ERROR.getCode(), "只能取消待处理或待借阅的预约");
         }
 
-        if (BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
-            int updateCount = bookMapper.increaseStock(reservation.getBookId());
-            if (updateCount <= 0) {
-                log.warn("取消预约时更新图书库存失败，bookId: {}", reservation.getBookId());
-            }
-        }
+        boolean wasAvailable = BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus());
+        Long bookId = reservation.getBookId();
 
-        borrowRecordMapper.deleteById(recordId);
+        reservation.setStatus(BorrowRecord.STATUS_CANCELLED);
+        reservation.setUpdateTime(LocalDateTime.now());
+        borrowRecordMapper.updateById(reservation);
 
         log.info("用户 {} 取消预约记录 {}", userId, recordId);
+
+        if (wasAvailable) {
+            notifyNextReservation(bookId);
+        }
+
         return Result.success(true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Result<Boolean> adminCancelReservation(Long recordId) {
-        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        BorrowRecord reservation = borrowRecordMapper.selectByIdWithLock(recordId);
         if (reservation == null) {
             return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
         }
@@ -303,17 +306,36 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
             return Result.error(ErrorCode.PARAM_ERROR.getCode(), "只能取消待处理或待借阅的预约");
         }
 
-        if (BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
-            int updateCount = bookMapper.increaseStock(reservation.getBookId());
-            if (updateCount <= 0) {
-                log.warn("管理员取消预约时更新图书库存失败，bookId: {}", reservation.getBookId());
-            }
-        }
+        boolean wasAvailable = BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus());
+        Long bookId = reservation.getBookId();
 
-        borrowRecordMapper.deleteById(recordId);
+        reservation.setStatus(BorrowRecord.STATUS_CANCELLED);
+        reservation.setUpdateTime(LocalDateTime.now());
+        borrowRecordMapper.updateById(reservation);
 
         log.info("管理员取消预约记录 {}", recordId);
+
+        if (wasAvailable) {
+            notifyNextReservation(bookId);
+        }
+
         return Result.success(true);
+    }
+
+    private void notifyNextReservation(Long bookId) {
+        BorrowRecord nextReservation = borrowRecordMapper.selectFirstReservedByBookId(bookId);
+        if (nextReservation != null) {
+            nextReservation.setStatus(BorrowRecord.STATUS_AVAILABLE);
+            nextReservation.setNotifyTime(LocalDateTime.now());
+            nextReservation.setUpdateTime(LocalDateTime.now());
+            borrowRecordMapper.updateById(nextReservation);
+            log.info("顺延通知：图书 {} 可借阅，通知用户 {}", bookId, nextReservation.getUserId());
+        } else {
+            int updateCount = bookMapper.increaseStock(bookId);
+            if (updateCount <= 0) {
+                log.warn("顺延通知时更新图书库存失败，bookId: {}", bookId);
+            }
+        }
     }
 
     @Override
@@ -389,9 +411,9 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public Result<BorrowRecord> borrowReservedBook(Long userId, Long recordId) {
-        BorrowRecord reservation = borrowRecordMapper.selectById(recordId);
+        BorrowRecord reservation = borrowRecordMapper.selectByIdWithLock(recordId);
         if (reservation == null) {
             return Result.error(ErrorCode.RESERVATION_NOT_FOUND.getCode(), ErrorCode.RESERVATION_NOT_FOUND.getMessage());
         }
@@ -401,7 +423,7 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
         }
 
         if (!BorrowRecord.STATUS_AVAILABLE.equals(reservation.getStatus())) {
-            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "该预约还未轮到您借阅");
+            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "该预约还未轮到您借阅或已被取消");
         }
 
         Result<Boolean> canBorrowResult = checkCanBorrowInternal(userId, reservation.getBookId());
@@ -415,6 +437,7 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
         reservation.setBorrowDate(borrowDate);
         reservation.setDueDate(dueDate);
         reservation.setStatus(BorrowRecord.STATUS_BORROWED);
+        reservation.setUpdateTime(LocalDateTime.now());
 
         borrowRecordMapper.updateById(reservation);
 
@@ -456,13 +479,21 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
         }
 
         for (BorrowRecord record : expiredRecords) {
-            int updateCount = bookMapper.increaseStock(record.getBookId());
-            if (updateCount <= 0) {
-                log.warn("清理过期预约时更新图书库存失败，bookId: {}", record.getBookId());
+            BorrowRecord lockedRecord = borrowRecordMapper.selectByIdWithLock(record.getId());
+            if (lockedRecord == null || !BorrowRecord.STATUS_AVAILABLE.equals(lockedRecord.getStatus())) {
+                continue;
             }
-            borrowRecordMapper.deleteById(record.getId());
-            log.info("清理过期预约：用户 {} 预约的图书 {}，已超过 {} 小时未借阅",
-                    record.getUserId(), record.getBookId(), RESERVATION_EXPIRE_HOURS);
+
+            Long bookId = lockedRecord.getBookId();
+            
+            lockedRecord.setStatus(BorrowRecord.STATUS_CANCELLED);
+            lockedRecord.setUpdateTime(LocalDateTime.now());
+            borrowRecordMapper.updateById(lockedRecord);
+            
+            log.info("清理过期预约：用户 {} 预约的图书 {}，已超过 {} 小时未借阅，标记为已取消",
+                    lockedRecord.getUserId(), bookId, RESERVATION_EXPIRE_HOURS);
+
+            notifyNextReservation(bookId);
         }
     }
 }
