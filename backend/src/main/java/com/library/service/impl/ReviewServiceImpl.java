@@ -188,6 +188,11 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, Review> impleme
             return Result.error(ErrorCode.PARAM_ERROR.getCode(), "您需要先借阅并归还此书才能发表评论");
         }
 
+        Review existingReview = reviewMapper.selectLatestByUserAndBook(userId, bookId);
+        if (existingReview != null && !Review.STATUS_REJECTED.equals(existingReview.getStatus())) {
+            return Result.error(ErrorCode.PARAM_ERROR.getCode(), "您已提交评论，等待审核中");
+        }
+
         return Result.success(true);
     }
 
@@ -210,13 +215,12 @@ public class ReviewServiceImpl extends ServiceImpl<ReviewMapper, Review> impleme
         List<Map<String, Object>> hotBooks = new ArrayList<>();
         
         LambdaQueryWrapper<BorrowRecord> borrowWrapper = new LambdaQueryWrapper<>();
-        borrowWrapper.isNotNull(BorrowRecord::getReturnDate)
-                .ge(BorrowRecord::getReturnDate, LocalDateTime.now().minusDays(7).toLocalDate());
+        borrowWrapper.ge(BorrowRecord::getBorrowDate, LocalDateTime.now().minusDays(7).toLocalDate());
         
-        List<BorrowRecord> recentReturns = borrowRecordMapper.selectList(borrowWrapper);
+        List<BorrowRecord> recentBorrows = borrowRecordMapper.selectList(borrowWrapper);
         
         Map<Long, Integer> borrowCountMap = new HashMap<>();
-        for (BorrowRecord record : recentReturns) {
+        for (BorrowRecord record : recentBorrows) {
             borrowCountMap.merge(record.getBookId(), 1, Integer::sum);
         }
 

@@ -167,11 +167,19 @@
             plain 
             style="margin-top: 15px; width: 100%" 
             @click="openReviewForm"
-            v-if="canReview"
+            v-if="canReview && !hasPendingReview"
           >
             <el-icon><Edit /></el-icon>
             发表评论
           </el-button>
+          
+          <el-alert 
+            v-else-if="hasPendingReview" 
+            title="评论已提交，等待审核" 
+            type="warning" 
+            :closable="false"
+            style="margin-top: 15px"
+          />
           
           <el-alert 
             v-else-if="!canReview && canReviewChecked" 
@@ -255,8 +263,9 @@ const canReviewChecked = ref(false)
 
 const reviewFormVisible = ref(false)
 const submitting = ref(false)
+const hasPendingReview = ref(false)
 const reviewForm = reactive({
-  rating: 5,
+  rating: null,
   comment: ''
 })
 
@@ -344,15 +353,26 @@ const loadRatingStats = async () => {
 const checkUserCanReview = async () => {
   if (!currentBook.value || !isLoggedIn.value) {
     canReview.value = false
+    hasPendingReview.value = false
     canReviewChecked.value = true
     return
   }
   try {
     const res = await checkCanReviewApi(currentBook.value.id)
-    canReview.value = res.code === 200
+    if (res.code === 200) {
+      canReview.value = true
+      hasPendingReview.value = false
+    } else if (res.message === '您已提交评论，等待审核中') {
+      canReview.value = false
+      hasPendingReview.value = true
+    } else {
+      canReview.value = false
+      hasPendingReview.value = false
+    }
     canReviewChecked.value = true
   } catch (error) {
     canReview.value = false
+    hasPendingReview.value = false
     canReviewChecked.value = true
   }
 }
@@ -381,7 +401,7 @@ const handleViewDetail = async (row) => {
 }
 
 const openReviewForm = () => {
-  reviewForm.rating = 5
+  reviewForm.rating = null
   reviewForm.comment = ''
   reviewFormVisible.value = true
 }
@@ -402,10 +422,10 @@ const submitReview = async () => {
       comment: reviewForm.comment
     })
     if (res.code === 200) {
-      ElMessage.success(res.message || '评论提交成功，等待审核')
+      ElMessage.success('已提交，等待审核')
       reviewFormVisible.value = false
-      await loadReviews()
-      await checkUserCanReview()
+      hasPendingReview.value = true
+      canReview.value = false
     } else {
       ElMessage.error(res.message || '提交失败')
     }
