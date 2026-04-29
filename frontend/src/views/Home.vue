@@ -105,16 +105,125 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <el-row :gutter="20" style="margin-top: 20px">
+      <el-col :span="24">
+        <el-card>
+          <template #header>
+            <div class="card-header">
+              <span><el-icon><Fire /></el-icon> 本周热门图书 Top10</span>
+              <span class="hot-desc">按本周借阅量 + 综合评分排序</span>
+            </div>
+          </template>
+          
+          <el-empty 
+            v-if="hotBooks.length === 0 && !hotBooksLoading" 
+            description="暂无热门图书数据"
+          />
+          
+          <div v-else class="hot-books-container">
+            <div 
+              v-for="(book, index) in hotBooks" 
+              :key="book.id" 
+              class="hot-book-item"
+              @click="handleViewBook(book.id)"
+            >
+              <div class="hot-rank">
+                <span 
+                  class="rank-number"
+                  :class="{ 'top-three': index < 3 }"
+                >
+                  {{ index + 1 }}
+                </span>
+              </div>
+              <div class="hot-book-info">
+                <div class="hot-book-title">{{ book.title }}</div>
+                <div class="hot-book-author">{{ book.author }}</div>
+              </div>
+              <div class="hot-book-stats">
+                <div class="stat-item">
+                  <el-icon><TrendCharts /></el-icon>
+                  <span class="stat-value">{{ book.borrowCount }}</span>
+                  <span class="stat-label">次借阅</span>
+                </div>
+                <div class="stat-item rating">
+                  <el-rate 
+                    v-model="book.averageRating" 
+                    disabled 
+                    :max="5" 
+                    :size="14"
+                    show-score
+                    :text-color="'#f59e0b'"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-dialog
+      v-model="bookDetailVisible"
+      title="图书详情"
+      width="700px"
+      :close-on-click-modal="false"
+    >
+      <div v-if="selectedBook">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="书名">{{ selectedBook.title }}</el-descriptions-item>
+          <el-descriptions-item label="作者">{{ selectedBook.author }}</el-descriptions-item>
+          <el-descriptions-item label="总库存">{{ selectedBook.totalQuantity || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="可借数量">
+            <el-tag :type="(selectedBook.availableQuantity || 0) > 0 ? 'success' : 'danger'">
+              {{ selectedBook.availableQuantity || 0 }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="本周借阅量">{{ selectedBook.borrowCount || 0 }} 次</el-descriptions-item>
+          <el-descriptions-item label="综合评分">
+            <el-rate 
+              v-model="selectedBook.averageRating" 
+              disabled 
+              :max="5" 
+              :size="16"
+              show-score
+              :text-color="'#f59e0b'"
+            />
+          </el-descriptions-item>
+          <el-descriptions-item label="评价数" :span="2">
+            {{ selectedBook.reviewCount || 0 }} 条评价
+          </el-descriptions-item>
+        </el-descriptions>
+        
+        <el-alert 
+          title="前往图书列表页面可查看完整详情和进行借阅操作" 
+          type="info" 
+          :closable="false"
+          style="margin-top: 15px"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="bookDetailVisible = false">关闭</el-button>
+        <router-link to="/books">
+          <el-button type="primary">前往图书列表</el-button>
+        </router-link>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { getBookList } from '@/api/book'
 import { getBorrowList } from '@/api/borrow'
 import { getUserList } from '@/api/user'
+import { getHotBooks, getBookById } from '@/api/review'
+
+const router = useRouter()
 
 const loading = ref(false)
+const hotBooksLoading = ref(false)
 const stats = ref({
   totalBooks: 0,
   availableBooks: 0,
@@ -122,6 +231,9 @@ const stats = ref({
   totalUsers: 0
 })
 const recentBorrows = ref([])
+const hotBooks = ref([])
+const bookDetailVisible = ref(false)
+const selectedBook = ref(null)
 
 const loadStats = async () => {
   try {
@@ -163,6 +275,32 @@ const loadRecentBorrows = async () => {
   }
 }
 
+const loadHotBooks = async () => {
+  hotBooksLoading.value = true
+  try {
+    const res = await getHotBooks(10)
+    if (res.code === 200) {
+      hotBooks.value = res.data || []
+    }
+  } catch (error) {
+    console.error('加载热门图书失败:', error)
+  } finally {
+    hotBooksLoading.value = false
+  }
+}
+
+const handleViewBook = async (bookId) => {
+  try {
+    const res = await getBookById(bookId)
+    if (res.code === 200) {
+      selectedBook.value = res.data
+      bookDetailVisible.value = true
+    }
+  } catch (error) {
+    console.error('获取图书详情失败:', error)
+  }
+}
+
 const getStatusType = (status) => {
   const types = {
     borrowed: 'warning',
@@ -184,6 +322,7 @@ const getStatusText = (status) => {
 onMounted(() => {
   loadStats()
   loadRecentBorrows()
+  loadHotBooks()
 })
 </script>
 
@@ -255,5 +394,111 @@ onMounted(() => {
 
 .quick-actions {
   padding: 10px 0;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hot-desc {
+  font-size: 12px;
+  color: #909399;
+  font-weight: normal;
+}
+
+.hot-books-container {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 15px;
+}
+
+.hot-book-item {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 15px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.hot-book-item:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  border-color: #409eff;
+}
+
+.hot-rank {
+  flex-shrink: 0;
+}
+
+.rank-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: #f0f2f5;
+  color: #909399;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.rank-number.top-three {
+  background: linear-gradient(135deg, #ffd700, #ff8c00);
+  color: white;
+}
+
+.hot-book-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.hot-book-title {
+  font-weight: 600;
+  color: #303133;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hot-book-author {
+  font-size: 12px;
+  color: #909399;
+}
+
+.hot-book-stats {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #606266;
+}
+
+.stat-value {
+  font-weight: 600;
+  color: #409eff;
+}
+
+.stat-item.rating {
+  gap: 6px;
+}
+
+@media (max-width: 1200px) {
+  .hot-books-container {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

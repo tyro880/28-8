@@ -56,6 +56,12 @@ const routes = [
         meta: { title: '用户管理', requiresAuth: true, roles: ['admin'] }
       },
       {
+        path: 'review-manage',
+        name: 'ReviewManage',
+        component: () => import('@/views/ReviewManage.vue'),
+        meta: { title: '评论审核', requiresAuth: true, roles: ['admin'] }
+      },
+      {
         path: 'profile',
         name: 'Profile',
         component: () => import('@/views/Profile.vue'),

@@ -48,6 +48,8 @@ public class SecurityConfig {
                 .antMatchers("/user/login", "/user/register").permitAll()
                 .antMatchers("/book/list", "/book/search", "/book/{id}").permitAll()
                 .antMatchers("/category/list", "/category/tree").permitAll()
+                .antMatchers("/review/book/{bookId}", "/review/stats/{bookId}", "/review/hot").permitAll()
+                .antMatchers("/review/approve/**", "/review/reject/**", "/review/list").hasRole("ADMIN")
                 .antMatchers("/error").permitAll()
                 .antMatchers("/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()

@@ -102,3 +102,21 @@ INSERT INTO `book` (`title`, `author`, `isbn`, `publisher`, `publish_date`, `cat
 ('Java编程思想', 'Bruce Eckel', '978-7-111-21382-6', '机械工业出版社', '2007-06-01', 2, 'Java学习经典著作，全面深入地介绍了Java语言的核心概念和特性。', 5, 3, 'B区02架', 1),
 ('深入理解计算机系统', 'Randal E.Bryant', '978-7-111-54493-7', '机械工业出版社', '2016-11-01', 2, '从程序员的视角全面理解计算机系统的运作原理。', 5, 5, 'B区02架', 1),
 ('人类简史', '尤瓦尔·赫拉利', '978-7-5086-5989-8', '中信出版社', '2017-02-01', 3, '从认知革命、农业革命到科学革命，讲述人类如何登上食物链顶端。', 8, 6, 'C区03架', 1);
+
+-- 评论表
+CREATE TABLE IF NOT EXISTS `review` (
+    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `user_id` BIGINT NOT NULL COMMENT '用户ID',
+    `book_id` BIGINT NOT NULL COMMENT '图书ID',
+    `rating` INT NOT NULL COMMENT '评分：1-5星',
+    `comment` TEXT COMMENT '评论内容',
+    `status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT '状态：pending-待审核，approved-已通过，rejected-已屏蔽',
+    `create_time` TIMESTAMP DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    INDEX `idx_user_id` (`user_id`),
+    INDEX `idx_book_id` (`book_id`),
+    INDEX `idx_status` (`status`),
+    INDEX `idx_create_time` (`create_time`),
+    FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE RESTRICT,
+    FOREIGN KEY (`book_id`) REFERENCES `book`(`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='评论表';

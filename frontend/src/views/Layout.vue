@@ -46,6 +46,10 @@
             <el-icon><User /></el-icon>
             <template #title>用户管理</template>
           </el-menu-item>
+          <el-menu-item index="/review-manage">
+            <el-icon><ChatDotRound /></el-icon>
+            <template #title>评论审核</template>
+          </el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>
@@ -118,6 +122,7 @@ const pageTitleMap = {
   '/borrow-manage': '借阅管理',
   '/category-manage': '分类管理',
   '/user-manage': '用户管理',
+  '/review-manage': '评论审核',
   '/profile': '个人中心'
 }
 
