@@ -70,24 +70,27 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
-            <el-button type="info" size="small" @click="handleViewReservation(row)">
-              预约队列
-            </el-button>
             <el-button type="primary" size="small" @click="handleEdit(row)">
               编辑
             </el-button>
-            <el-button
-              :type="row.status === 1 ? 'warning' : 'success'"
-              size="small"
-              @click="handleToggleStatus(row)"
-            >
-              {{ row.status === 1 ? '下架' : '上架' }}
+            <el-button type="info" size="small" @click="handleViewReservation(row)">
+              预约队列
             </el-button>
-            <el-button type="danger" size="small" @click="handleDelete(row)">
-              删除
-            </el-button>
+            <el-dropdown @command="(command) => handleDropdownCommand(command, row)" split-button size="small">
+              <span>更多</span>
+              <template #dropdown>
+                <el-dropdown-item :command="'toggle-' + row.id">
+                  <el-icon><ArrowRight /></el-icon>
+                  {{ row.status === 1 ? '下架' : '上架' }}
+                </el-dropdown-item>
+                <el-dropdown-item :command="'delete-' + row.id" divided>
+                  <el-icon><Delete /></el-icon>
+                  删除
+                </el-dropdown-item>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
@@ -519,6 +522,14 @@ const formatDateTime = (dateTime) => {
   if (!dateTime) return ''
   const date = new Date(dateTime)
   return date.toLocaleString('zh-CN')
+}
+
+const handleDropdownCommand = (command, row) => {
+  if (command.startsWith('toggle-')) {
+    handleToggleStatus(row)
+  } else if (command.startsWith('delete-')) {
+    handleDelete(row)
+  }
 }
 
 onMounted(() => {

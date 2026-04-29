@@ -318,6 +318,8 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
     @Override
     public Result<List<BorrowRecord>> getReservationQueue(Long bookId) {
+        cleanupExpiredReservations();
+        
         List<BorrowRecord> queue = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_RESERVED);
         
         List<BorrowRecord> availableRecords = borrowRecordMapper.selectRecordsWithDetails(null, bookId, BorrowRecord.STATUS_AVAILABLE);
@@ -333,6 +335,8 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
 
     @Override
     public Result<List<BorrowRecord>> getMyReservations(Long userId) {
+        cleanupExpiredReservations();
+        
         List<BorrowRecord> reservedRecords = borrowRecordMapper.selectRecordsWithDetails(userId, null, BorrowRecord.STATUS_RESERVED);
         List<BorrowRecord> availableRecords = borrowRecordMapper.selectRecordsWithDetails(userId, null, BorrowRecord.STATUS_AVAILABLE);
         
@@ -442,5 +446,23 @@ public class BorrowServiceImpl extends ServiceImpl<BorrowRecordMapper, BorrowRec
             }
         }
         return -1;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void cleanupExpiredReservations() {
+        List<BorrowRecord> expiredRecords = borrowRecordMapper.selectExpiredAvailableReservations(RESERVATION_EXPIRE_HOURS);
+        if (expiredRecords == null || expiredRecords.isEmpty()) {
+            return;
+        }
+
+        for (BorrowRecord record : expiredRecords) {
+            int updateCount = bookMapper.increaseStock(record.getBookId());
+            if (updateCount <= 0) {
+                log.warn("清理过期预约时更新图书库存失败，bookId: {}", record.getBookId());
+            }
+            borrowRecordMapper.deleteById(record.getId());
+            log.info("清理过期预约：用户 {} 预约的图书 {}，已超过 {} 小时未借阅",
+                    record.getUserId(), record.getBookId(), RESERVATION_EXPIRE_HOURS);
+        }
     }
 }

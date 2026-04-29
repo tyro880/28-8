@@ -19,20 +19,24 @@
           <template #title>首页</template>
         </el-menu-item>
         
-        <el-menu-item index="/books">
-          <el-icon><Reading /></el-icon>
-          <template #title>图书列表</template>
-        </el-menu-item>
-        
-        <el-menu-item index="/borrow-manage">
-          <el-icon><Document /></el-icon>
-          <template #title>借阅管理</template>
-        </el-menu-item>
-        
-        <el-menu-item index="/my-reservations">
-          <el-icon><Clock /></el-icon>
-          <template #title>我的预约</template>
-        </el-menu-item>
+        <el-sub-menu index="book-service">
+          <template #title>
+            <el-icon><Reading /></el-icon>
+            <span>图书服务</span>
+          </template>
+          <el-menu-item index="/books">
+            <el-icon><Collection /></el-icon>
+            <template #title>图书列表</template>
+          </el-menu-item>
+          <el-menu-item index="/borrow-manage">
+            <el-icon><Document /></el-icon>
+            <template #title>我的借阅</template>
+          </el-menu-item>
+          <el-menu-item index="/my-reservations">
+            <el-icon><Clock /></el-icon>
+            <template #title>我的预约</template>
+          </el-menu-item>
+        </el-sub-menu>
         
         <el-sub-menu v-if="isAdmin" index="admin">
           <template #title>

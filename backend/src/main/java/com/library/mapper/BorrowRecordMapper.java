@@ -50,4 +50,8 @@ public interface BorrowRecordMapper extends BaseMapper<BorrowRecord> {
     @Select("SELECT * FROM borrow_record " +
             "WHERE status = 'borrowed' AND due_date < CURDATE()")
     List<BorrowRecord> selectOverdueRecords();
+
+    @Select("SELECT * FROM borrow_record " +
+            "WHERE status = 'available' AND notify_time < DATE_SUB(NOW(), INTERVAL #{expireHours} HOUR)")
+    List<BorrowRecord> selectExpiredAvailableReservations(@Param("expireHours") int expireHours);
 }
